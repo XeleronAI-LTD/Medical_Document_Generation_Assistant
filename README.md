@@ -1,4 +1,4 @@
-# XeleronIA – Medical Document Generation Assistant
+# XeleronAI – Medical Document Generation Assistant
 
 An MVP assistant that generates **draft medical documents**, which require **human review and approval** before export. Internship project, 2026.
 
