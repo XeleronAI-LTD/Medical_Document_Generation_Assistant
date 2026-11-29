@@ -109,6 +109,11 @@ export function TextAndDocument({ token, id, onExpired, onBack, onOpenDocument }
       )}
       {saved && <p role="status">Text saved.</p>}
       {error && <p role="alert">{error}</p>}
+      {busy && (
+        <p role="status" className="loading">
+          Generating the draft, this may take a moment.
+        </p>
+      )}
       <button type="button" onClick={onBack} disabled={busy}>
         Cancel
       </button>
