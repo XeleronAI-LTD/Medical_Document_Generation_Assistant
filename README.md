@@ -1,4 +1,4 @@
-# XeleronAI – Medical Document Generation Assistant
+# XeleronIA – Medical Document Generation Assistant
 
 An MVP assistant that generates **draft medical documents**, which require **human review and approval** before export. Internship project, 2026.
 
@@ -21,7 +21,6 @@ An MVP assistant that generates **draft medical documents**, which require **hum
 - [Milestones](#milestones)
 - [Known Limitations](#known-limitations)
 - [Possible Future Enhancements](#possible-future-enhancements)
-
 ## Features
 
 | Area | Description |
@@ -50,17 +49,19 @@ An MVP assistant that generates **draft medical documents**, which require **hum
 A containerized modular monolith ([ADR 0001](docs/adr/0001-monolithe-modulaire-et-depot.md)).
 
 ```mermaid
-flowchart LR
-    U[Browser] -->|HTTPS| W[Caddy + React]
-    W -->|/api| B[FastAPI backend]
-    W -->|/auth| K[Keycloak]
-    B --> D[(PostgreSQL)]
-    B --> L{LlmProvider}
-    L --> G[Gemini]
-    L -. local profile .-> O[Ollama / gpt-oss]
-    P[Prometheus] -->|/metrics| B
-    GF[Grafana] --> P
+flowchart TB
+    U["Clinician<br/>Web browser"] -->|HTTPS| C
+
+    subgraph DC["Docker Compose"]
+        C["Caddy<br/>HTTPS reverse proxy"] --> APP["XeleronIA application<br/>React UI + FastAPI REST API<br/>(modular monolith)"]
+        APP --> DATA["Data and identity<br/>PostgreSQL, file storage, Keycloak"]
+        MON["Monitoring<br/>structlog, Prometheus, Grafana"] -.- APP
+    end
+
+    APP --> SERV["Interchangeable services<br/>OCR: Docling<br/>LLM: Gemini or local gpt-oss"]
 ```
+
+This is a simplified view. AI Scribe and FHIR export are planned future additions, outside the MVP. The local gpt-oss mode is not validated yet. Encryption at rest must be provided by the host.
 
 | Path | Purpose |
 |---|---|
@@ -351,6 +352,7 @@ Not implemented in this MVP:
 - **FHIR format export**
 
 The ports-and-adapters separation is intended to make future changes easier. These features will require new development.
+
 
 ## Author
 
