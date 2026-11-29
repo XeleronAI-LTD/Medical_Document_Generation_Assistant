@@ -127,6 +127,31 @@ services:
       - ollama:/root/.ollama
     restart: unless-stopped
 
+  # Observabilité (N-12) : profil « monitoring ». Grafana n'écoute que sur l'hôte local.
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    profiles: ["monitoring"]
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: ["monitoring"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-grafana}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
 # Chiffrement au repos : ces volumes résident sur un volume de l'hôte chiffré (ADR 0003).
 volumes:
   pgdata:

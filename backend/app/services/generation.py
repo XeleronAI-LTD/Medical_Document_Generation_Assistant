@@ -16,6 +16,7 @@ from app.adapters.audit import SqlAuditLog
 from app.adapters.author_scoped import AuthorScopedRepository
 from app.adapters.models import Consultation, Document, DocumentVersion
 from app.adapters.templates import DocumentTemplate
+from app.core import metrics
 from app.domain.audit import AuditAction
 from app.domain.clock import Clock
 from app.domain.consultation import ConsultationState
@@ -121,6 +122,7 @@ class GenerationService:
         self._session.flush()
         self.add_version(document, author_id, VersionKind.AI_GENERATED, content, text)
         self._audit.record(self._session, author_id, AuditAction.GENERATED, document.id, 1)
+        metrics.state_change("document", DocumentState.UNDER_REVIEW.value)
         return document
 
     def add_version(
@@ -180,7 +182,15 @@ class GenerationService:
         data = consultation.data or {}
         prompt = self._prompt(template, text, data)
         schema = self._schema(template)
-        sections, llm_seconds, check_seconds = self._ask(template, prompt, schema, text, data)
+        try:
+            sections, llm_seconds, check_seconds = self._ask(template, prompt, schema, text, data)
+        except (LlmTimeout, LlmUnavailable, MalformedGeneration) as error:
+            metrics.failure("llm", type(error).__name__)
+            raise
+        total_seconds = time.monotonic() - started
+        metrics.observe("llm", llm_seconds)
+        metrics.observe("validation", check_seconds)
+        metrics.observe("total", total_seconds)
         content = {
             "template": template.title,
             "common_block": self._common_block(data),
@@ -192,7 +202,7 @@ class GenerationService:
             document_type=document_type,
             llm_ms=round(llm_seconds * 1000),
             validation_ms=round(check_seconds * 1000),
-            total_ms=round((time.monotonic() - started) * 1000),
+            total_ms=round(total_seconds * 1000),
         )
         return content, text or None
 

@@ -4,6 +4,7 @@ L'accès aux données passe uniquement par AuthorScopedRepository : une consulta
 auteur est indiscernable d'une consultation inexistante (F-25).
 """
 
+import time
 from collections.abc import Container
 from dataclasses import dataclass, replace
 from typing import Any
@@ -20,6 +21,7 @@ from app.adapters.models import (
     ConsultationCorrection,
 )
 from app.adapters.storage import LocalFileStore
+from app.core import metrics
 from app.domain.clock import Clock
 from app.domain.consultation import ConsultationState
 from app.domain.errors import NotFound, ValidationFailed, WrongState
@@ -149,14 +151,19 @@ class ConsultationService:
         return UploadOutcome(consultation, "parsed" if extracted else "failed")
 
     def _extract(self, content: bytes, info: FileInfo) -> SuperbillData | None:
+        started = time.monotonic()
         try:
             result = self._ocr.extract_text(content, info.content_type)
             data = parse_superbill_text(result.text, result.pages)
         except Exception as error:  # le détail peut contenir une donnée patient : type seul
             log.warning("extraction_failed", error_type=type(error).__name__)
+            metrics.failure("extraction", type(error).__name__)
             return None
+        finally:
+            metrics.observe("extraction", time.monotonic() - started)
         if len(missing_required(data)) == REQUIRED_FIELD_COUNT:
             log.warning("extraction_failed", error_type="NothingFound")
+            metrics.failure("extraction", "NothingFound")
             return None
         return data
 
@@ -166,6 +173,7 @@ class ConsultationService:
             consultation.extraction_failures += 1
             return
         consultation.state = ConsultationState.PARSED.value
+        metrics.state_change("consultation", ConsultationState.PARSED.value)
         consultation.extracted_data = to_dict(canonical(data))
         consultation.data = to_dict(canonical(data))
 
@@ -205,6 +213,7 @@ class ConsultationService:
             raise ValidationFailed({"issues": [{"field": i.field, "code": i.code} for i in issues]})
         now = self._clock.now()
         consultation.state = ConsultationState.VALIDATED.value
+        metrics.state_change("consultation", ConsultationState.VALIDATED.value)
         consultation.validated_at = now
         consultation.updated_at = now
         self._session.flush()
