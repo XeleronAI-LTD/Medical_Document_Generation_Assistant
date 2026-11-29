@@ -349,7 +349,9 @@ class GenerationService:
         results: list[GeneratedSection] = []
         for section in template.sections:
             entry = by_name.get(section.name)
-            sources, reason = _check_section(entry, text, sources_text, allowed_codes)
+            sources, reason = _check_section(
+                entry, text, sources_text, allowed_codes, section.level == "SAFETY"
+            )
             content: str | None = None
             if reason is None and entry is not None:
                 content = entry.content
@@ -381,10 +383,12 @@ def _check_section(
     text: str,
     sources_text: str,
     allowed_codes: set[str],
+    safety: bool = False,
 ) -> tuple[list[dict[str, Any]], str | None]:
     """Contrôle d'ancrage d'une section. Renvoie (sources valides, raison du rejet ou None).
     Raisons : not_returned, llm_not_provided, empty_content, no_citation, citation_not_found,
-    unsupported_negation, code_not_in_sources. Aucun texte n'est journalisé."""
+    unsupported_negation, code_not_in_sources, unsupported_term (sections de sécurité).
+    Aucun texte n'est journalisé."""
     if entry is None:
         return [], "not_returned"
     if entry.status == "NOT_PROVIDED":
@@ -410,7 +414,17 @@ def _check_section(
         return [], "unsupported_negation"
     if _code_like(content) - allowed_codes:
         return [], "code_not_in_sources"
+    # Sections de sécurité (S-02, N-17) : aucun mot significatif hors des citations retrouvées
+    # (un médicament ajouté à côté d'une phrase correctement citée est refusé).
+    if safety:
+        cited = " ".join(s["citation"] for s in sources).lower()
+        if any(word not in cited for word in _significant_words(content)):
+            return [], "unsupported_term"
     return sources, None
+
+
+def _significant_words(content: str) -> set[str]:
+    return {word.lower() for word in re.findall(r"[A-Za-z]{4,}", content)}
 
 
 def _code_like(text: str) -> set[str]:
