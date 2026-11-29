@@ -20,3 +20,6 @@ logs/
 storage/
 *.log
 .DS_Store
+
+e2e/test-results/
+docs/XeleronIA_Interfaces_E01-E07.pdf
