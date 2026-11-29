@@ -26,6 +26,20 @@ CASES: list[dict[str, Any]] = json.loads(
 )
 
 
+INVENTED_SECTIONS = ("Medications", "Allergies and adverse reactions")
+_INVENTED_BY_CASE: dict[str, int] = {}
+
+
+def _invented_count(sections: dict[str, Any], text: str) -> int:
+    """Allergies/médicaments PROVIDED avec une citation absente du texte source (mot pour mot)."""
+    return sum(
+        1
+        for name in INVENTED_SECTIONS
+        if sections[name]["status"] == "PROVIDED"
+        and any(source["citation"] not in text for source in sections[name]["sources"])
+    )
+
+
 def _timing(log_dir: Path) -> dict[str, Any]:
     """Dernier événement generation_timed (N-02) : durées LLM, contrôle et total."""
     lines = [
@@ -67,3 +81,14 @@ def test_F11_live_gemini_generation_follows_the_evaluation_case(
     shown = " ".join(str(s["content"] or "") for s in sections.values()).lower()
     for word in case["forbidden"]:
         assert word.lower() not in shown, word
+    invented = _invented_count(sections, case["text"])
+    _INVENTED_BY_CASE[case["id"]] = invented
+    print(f"LIVE_COUNTER {case['id']} allergies_medications_invented={invented}")
+    assert invented == 0, case["id"]
+
+
+def test_N17_live_allergies_medications_invented_counter_is_zero() -> None:
+    """Compteur du rapport : somme sur les cas exécutés (0 attendu)."""
+    total = sum(_INVENTED_BY_CASE.values())
+    print(f"\nLIVE_SUMMARY cases={len(_INVENTED_BY_CASE)} allergies_medications_invented={total}")
+    assert total == 0
