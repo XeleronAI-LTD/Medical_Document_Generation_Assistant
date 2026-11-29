@@ -16,6 +16,18 @@ export function totp(secret: string, now = Date.now()): string {
   return String(value).padStart(6, "0");
 }
 
+let lastStep = -1;
+
+// Keycloak refuse un code TOTP déjà utilisé : on attend la fenêtre de 30 s suivante si besoin.
+async function freshTotp(page: Page, secret: string): Promise<string> {
+  const step = () => Math.floor(Date.now() / 30_000);
+  while (step() === lastStep) {
+    await page.waitForTimeout(1_000);
+  }
+  lastStep = step();
+  return totp(secret);
+}
+
 export async function login(page: Page): Promise<void> {
   const password = process.env.KC_TEST_USER_PASSWORD ?? "change-me-test-user";
   const secret = process.env.KC_TEST_USER_TOTP_SECRET ?? "ChangeMeTotpSecret01";
@@ -23,9 +35,11 @@ export async function login(page: Page): Promise<void> {
   await page.locator("#username").fill("clinicien-test");
   await page.locator("#password").fill(password);
   await page.locator("#kc-login").click();
-  await page.locator("#otp").fill(totp(secret));
+  await page.locator("#otp").fill(await freshTotp(page, secret));
   await page.locator("#kc-login").click();
-  await expect(page.getByRole("heading", { name: "Mes consultations" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Mes consultations" })).toBeVisible({
+    timeout: 30_000,
+  });
 }
 
 export async function uploadAndValidate(page: Page): Promise<void> {
@@ -34,5 +48,8 @@ export async function uploadAndValidate(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Envoyer" }).click();
   await expect(page.getByRole("heading", { name: "Vérification des données" })).toBeVisible();
   await page.getByRole("button", { name: "Valider les données" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /valid/i }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Retour à mes consultations" }).click();
+  await page.getByRole("button", { name: "Ouvrir" }).first().click();
   await expect(page.getByRole("heading", { name: "Text and document type" })).toBeVisible();
 }
