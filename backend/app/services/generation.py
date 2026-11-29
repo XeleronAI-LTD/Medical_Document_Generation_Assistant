@@ -199,6 +199,7 @@ class GenerationService:
         # N-02 : durées par génération (extraction Superbill mesurée au dépôt, jalon 3).
         log.info(
             "generation_timed",
+            consultation_id=str(consultation_id),
             document_type=document_type,
             llm_ms=round(llm_seconds * 1000),
             validation_ms=round(check_seconds * 1000),

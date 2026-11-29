@@ -1,5 +1,8 @@
 """N-12 : métriques Prometheus (durées par étape, échecs par étape, changements d'état)."""
 
+import json
+from pathlib import Path
+
 from prometheus_client.parser import text_string_to_metric_families
 
 from app.api.deps import get_llm_provider
@@ -55,3 +58,28 @@ def test_N12_metrics_carry_no_patient_data(api: Api) -> None:
         headers=api.headers(),
     )
     assert CANARY not in api.client.get("/metrics").text
+
+
+def test_N02_the_four_durations_are_logged_and_joined_by_consultation_id(
+    api: Api, log_dir: Path
+) -> None:
+    llm = FakeLlm()
+    llm.result = {"sections": []}
+    api.app.dependency_overrides[get_llm_provider] = lambda: llm
+    consultation_id = _validated(api)
+    api.client.post(
+        f"/consultations/{consultation_id}/documents",
+        json={"documentType": "clinical_note"},
+        headers=api.headers(),
+    )
+    events = [
+        json.loads(line)
+        for path in log_dir.glob("xeleron.log*")
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.startswith("{")
+    ]
+    extraction = next(e for e in events if e["event"] == "extraction_timed")
+    generation = next(e for e in events if e["event"] == "generation_timed")
+    assert extraction["consultation_id"] == generation["consultation_id"] == consultation_id
+    assert {"extraction_ms"} <= extraction.keys()
+    assert {"llm_ms", "validation_ms", "total_ms"} <= generation.keys()
