@@ -12,7 +12,15 @@ permissions:
   contents: read
 
 jobs:
+  evaluation:
+    # Bloquant : l'évaluation IA doit passer avant tout déploiement PROD-démo.
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/evaluation.yml
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
   deploy:
+    needs: evaluation
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: prod-demo

@@ -1,0 +1,55 @@
+name: evaluation
+
+# Job d'évaluation IA unique (N-16, N-17, N-01) avec trois points d'entrée :
+#  - manuel (workflow_dispatch) ;
+#  - planifié la nuit : informatif, ne bloque rien ;
+#  - appelé par deploy-prod-demo : bloquant avant PROD-démo.
+# Quota Gemini : 6 cas, une génération chacun (au plus 2 appels avec la nouvelle tentative F-12),
+# un seul run à la fois (concurrency), jamais sur pull request.
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      GEMINI_API_KEY:
+        required: true
+  schedule:
+    - cron: "0 2 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evaluation
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core
+      - name: Jeu d'évaluation hors ligne (sorties adverses scriptées)
+        working-directory: backend
+        run: uv sync --frozen && uv run pytest tests/test_eval_set.py -q
+      - name: Jeu d'évaluation sur Gemini (données synthétiques)
+        working-directory: backend
+        env:
+          RUN_LIVE_LLM_TESTS: "1"
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -o pipefail
+          uv run pytest -s -p no:cacheprovider tests/test_live_gemini_evaluation.py | tee ../eval-report.txt
+      - name: Rapport d'évaluation (durées et résultats)
+        if: always()
+        run: |
+          {
+            echo "## Évaluation IA"
+            grep -E "^LIVE|passed|failed" eval-report.txt || echo "aucun résultat"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evaluation-report
+          path: eval-report.txt
