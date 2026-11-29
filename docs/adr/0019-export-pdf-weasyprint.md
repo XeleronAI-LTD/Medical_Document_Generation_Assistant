@@ -2,7 +2,7 @@
 
 ## Contexte
 
-- F-18 : export après approbation seulement, PDF conforme au modèle, sans mention de l'IA, des
+- F-18 : export après approbation seulement, PDF fidèle au modèle, sans mention de l'IA, des
   sources ni de brouillon ; chaque export est tracé. F-24 : clinique en en-tête et pied de page.
 - P15 : le PDF peut dépasser une page ; en-tête, pied de page et pagination « x / y » sur chaque page.
 - N-06 : le contenu (saisi ou généré) ne doit ni injecter de HTML ni déclencher de requête.

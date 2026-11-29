@@ -118,6 +118,18 @@ jobs:
           KC_TEST_USER_PASSWORD: change-me-test-user
           KC_TEST_USER_TOTP_SECRET: ChangeMeTotpSecret01
         run: uv sync --frozen && uv run python -I ../scripts/mfa_login_check.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Playwright (parcours clinicien TOTP, XSS, CSRF)
+        working-directory: e2e
+        env:
+          KC_TEST_USER_PASSWORD: change-me-test-user
+          KC_TEST_USER_TOTP_SECRET: ChangeMeTotpSecret01
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npx playwright test
       - name: Journaux en cas d'échec
         if: failure()
         run: docker compose logs --no-color backend web db | tail -n 100

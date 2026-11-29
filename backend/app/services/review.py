@@ -17,6 +17,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.adapters.audit import SqlAuditLog
 from app.adapters.models import Document, DocumentVersion, DocumentVersionEvent
+from app.core import metrics
 from app.domain import document as rules
 from app.domain.audit import AuditAction
 from app.domain.clinic import ClinicProfile
@@ -197,6 +198,7 @@ class ReviewService:
         rules.ensure_can_approve(view.snapshot, expected_version, view.current.version.content)
         document = view.document
         document.state = DocumentState.APPROVED.value
+        metrics.state_change("document", DocumentState.APPROVED.value)
         document.approved_at = self._clock.now()
         document.approved_by = author_id
         document.approver_name = approver_name

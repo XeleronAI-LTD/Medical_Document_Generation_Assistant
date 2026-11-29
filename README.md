@@ -51,3 +51,16 @@ Déploiement DEV : dès que l'hôte existe, définir les secrets `DEV_HOST`, `DE
 
 ## Chiffrement au repos (ADR 0003)
 Les volumes Docker (`pgdata`, `storage`, `logs`) doivent résider sur un disque chiffré par l'hôte. Vérification sur l'hôte Linux : `lsblk -o NAME,TYPE,MOUNTPOINT` doit montrer le point de montage de `/var/lib/docker` sous un périphérique de type `crypt`.
+
+## Évaluation IA, tests de bout en bout et observabilité
+- Jeu d'évaluation : `backend/eval/cases.json`, rejoué hors ligne à chaque CI (`tests/test_eval_set.py`, N-17) et sur Gemini par le workflow `evaluation` (manuel, nocturne, ou bloquant avant PROD-démo ; ADR 0022, 0024). Rejeu local : `RUN_LIVE_LLM_TESTS=1 GEMINI_API_KEY=... uv run pytest -s tests/test_live_gemini_evaluation.py`.
+- Bout en bout : `e2e/` (Playwright, utilisateur TOTP de test) contre la pile Compose : `cd e2e && npm install && npx playwright install chromium && npx playwright test`.
+- Métriques : `/metrics` (réseau interne), profil `docker compose --profile monitoring up -d` (Prometheus, Grafana sur 127.0.0.1:3000 ; ADR 0023).
+- Déploiement et runbook : [docs/deploiement-et-exploitation.md](docs/deploiement-et-exploitation.md). Index des décisions : [docs/adr/README.md](docs/adr/README.md). Contrôles HIPAA : [docs/hipaa-controles.md](docs/hipaa-controles.md).
+
+## Limites connues
+- **L-01** : le schéma de la Superbill est validé sur un exemple synthétique ; il doit être revalidé sur une Superbill réelle anonymisée avant tout déploiement.
+- **L-04** : la consultation d'un document n'est pas tracée par l'audit ; la procédure d'accès d'urgence est documentée mais non développée.
+- **L-07** : le texte de consultation peut contenir un identifiant direct que le système ne retire pas automatiquement.
+- **L-08** : la provenance n'est pas imprimée dans le PDF exporté ; elle est en revue et dans le rapport séparé.
+- N-01 : l'objectif de 20 s n'est pas garanti ; les durées mesurées sont dans `docs/mesures/`.

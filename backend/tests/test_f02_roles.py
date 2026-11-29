@@ -10,8 +10,8 @@ from app.domain.auth import ROLE_PERMISSIONS, Permission
 from tests.conftest import Api
 from tests.helpers_routes import api_routes, route_depends_on
 
-# Routes publiques volontaires : sonde de santé uniquement.
-PUBLIC_ROUTES = {"/health"}
+# Routes publiques volontaires : sonde de santé et métriques (réseau interne).
+PUBLIC_ROUTES = {"/health", "/metrics"}
 
 
 def test_F02_every_route_declares_the_authentication_dependency(api: Api) -> None:

@@ -4,6 +4,7 @@ L'accès aux données passe uniquement par AuthorScopedRepository : une consulta
 auteur est indiscernable d'une consultation inexistante (F-25).
 """
 
+import time
 from collections.abc import Container
 from dataclasses import dataclass, replace
 from typing import Any
@@ -20,6 +21,7 @@ from app.adapters.models import (
     ConsultationCorrection,
 )
 from app.adapters.storage import LocalFileStore
+from app.core import metrics
 from app.domain.clock import Clock
 from app.domain.consultation import ConsultationState
 from app.domain.errors import NotFound, ValidationFailed, WrongState
@@ -109,7 +111,7 @@ class ConsultationService:
     # -- dépôt et extraction ---------------------------------------------------------------
     def create(self, author_id: UUID, content: bytes, extension: str) -> UploadOutcome:
         info = inspect_upload(content, extension, self._max_bytes)  # refus : rien n'est créé
-        extracted = self._extract(content, info)
+        extracted, extraction_ms = self._extract(content, info)
         key = self._store.save(content)
         now = self._clock.now()
         consultation = Consultation(
@@ -128,6 +130,11 @@ class ConsultationService:
         except Exception:
             self._store.delete(key)
             raise
+        # N-02 : durée d'extraction rattachée à l'identifiant de consultation (jointure avec
+        # generation_timed).
+        log.info(
+            "extraction_timed", consultation_id=str(consultation.id), extraction_ms=extraction_ms
+        )
         return UploadOutcome(consultation, "parsed" if extracted else "failed")
 
     def redeposit(
@@ -137,7 +144,7 @@ class ConsultationService:
         if consultation.state != ConsultationState.UPLOADED:
             raise WrongState
         info = inspect_upload(content, extension, self._max_bytes)
-        extracted = self._extract(content, info)
+        extracted, extraction_ms = self._extract(content, info)
         old_key = consultation.storage_key
         consultation.storage_key = self._store.save(content)
         consultation.file_kind = info.kind
@@ -146,19 +153,28 @@ class ConsultationService:
         self._session.flush()
         if old_key:
             self._store.delete(old_key)
+        log.info(
+            "extraction_timed", consultation_id=str(consultation.id), extraction_ms=extraction_ms
+        )
         return UploadOutcome(consultation, "parsed" if extracted else "failed")
 
-    def _extract(self, content: bytes, info: FileInfo) -> SuperbillData | None:
+    def _extract(self, content: bytes, info: FileInfo) -> tuple[SuperbillData | None, int]:
+        """Extraction chronométrée : (données ou None, durée en millisecondes)."""
+        started = time.monotonic()
+        data: SuperbillData | None = None
         try:
             result = self._ocr.extract_text(content, info.content_type)
             data = parse_superbill_text(result.text, result.pages)
         except Exception as error:  # le détail peut contenir une donnée patient : type seul
             log.warning("extraction_failed", error_type=type(error).__name__)
-            return None
-        if len(missing_required(data)) == REQUIRED_FIELD_COUNT:
+            metrics.failure("extraction", type(error).__name__)
+        elapsed = time.monotonic() - started
+        metrics.observe("extraction", elapsed)
+        if data is not None and len(missing_required(data)) == REQUIRED_FIELD_COUNT:
             log.warning("extraction_failed", error_type="NothingFound")
-            return None
-        return data
+            metrics.failure("extraction", "NothingFound")
+            data = None
+        return data, round(elapsed * 1000)
 
     def _apply_extraction(self, consultation: Consultation, data: SuperbillData | None) -> None:
         consultation.updated_at = self._clock.now()
@@ -166,6 +182,7 @@ class ConsultationService:
             consultation.extraction_failures += 1
             return
         consultation.state = ConsultationState.PARSED.value
+        metrics.state_change("consultation", ConsultationState.PARSED.value)
         consultation.extracted_data = to_dict(canonical(data))
         consultation.data = to_dict(canonical(data))
 
@@ -205,6 +222,7 @@ class ConsultationService:
             raise ValidationFailed({"issues": [{"field": i.field, "code": i.code} for i in issues]})
         now = self._clock.now()
         consultation.state = ConsultationState.VALIDATED.value
+        metrics.state_change("consultation", ConsultationState.VALIDATED.value)
         consultation.validated_at = now
         consultation.updated_at = now
         self._session.flush()
